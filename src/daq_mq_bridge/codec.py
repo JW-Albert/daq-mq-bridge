@@ -66,9 +66,9 @@ def decode(headers: Mapping[str, Any] | None, body: bytes) -> SampleBlock:
 
 
 def _field(headers: Mapping[str, Any], name: str, kind: type) -> Any:
-    value = headers.get(name)
-    if not _is(value, kind):
+    if name not in headers or not _is(headers[name], kind):
         raise CodecError(f"header {name} is missing or not {kind.__name__}")
+    value = headers[name]
     # pika decodes 64-bit integers to its own int subclass; keep it out of our data.
     return int(value) if kind is int else value
 
