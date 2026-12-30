@@ -32,11 +32,23 @@ This simulates 4 channels at 12,800 Hz for 60 seconds. Copy the files out with
 
 ## Measured results
 
-None yet. The code, the test suite and the benchmark have not been executed so far, so this
-README states no performance figures. To produce them:
+Integration tests against a real broker, on a GitHub-hosted `ubuntu-latest` runner with Python
+3.14.11 and RabbitMQ 4.4.2 in Docker
+([run of 2026-12-30](https://github.com/JW-Albert/daq-mq-bridge/actions/runs/52773789485)). All use
+the simulated source with 4 channels at 12,800 Hz per channel.
+
+| Scenario | Result |
+|---|---|
+| 60 seconds | 768,000 samples per channel sent and stored, no gaps |
+| Broker restarted during a 40 second run | Everything acquired was stored, no gaps |
+| Broker down until the buffer overflowed | Gaps seen by the consumer equal the blocks dropped |
+| SIGTERM with a 3 second limit, broker reachable or not | Ends in time; unsent blocks are reported |
+
+These tests check correctness, not maximum throughput. The benchmark that compares JSON with the
+binary format has not been run yet, so no figures are given for it. To run everything yourself:
 
 ```bash
-pip install --editable . --group dev   # pip 25.1 or later
+pip install --editable . --group dev   # Python 3.12 and pip 25.1, or later
 pytest                                 # unit tests
 pytest -m integration                  # needs Docker, takes a few minutes
 python benchmarks/message_format.py    # JSON and binary: size and throughput

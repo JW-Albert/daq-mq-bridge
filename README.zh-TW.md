@@ -31,10 +31,21 @@ docker compose up
 
 ## 實測結果
 
-目前沒有。程式碼、測試與效能腳本都還沒有執行過，因此這裡不列任何效能數字。執行方式：
+以真實 broker 執行整合測試，環境為 GitHub 代管的 `ubuntu-latest` runner、Python 3.14.11，以及 Docker 中的
+RabbitMQ 4.4.2（[2026-12-30 的執行紀錄](https://github.com/JW-Albert/daq-mq-bridge/actions/runs/52773789485)）。
+全部使用模擬來源，4 個通道、每通道 12,800 Hz。
+
+| 情境 | 結果 |
+|---|---|
+| 執行 60 秒 | 每通道送出並存檔 768,000 個樣本，沒有缺口 |
+| 執行 40 秒，途中重啟 broker | 採集到的資料全部存檔，沒有缺口 |
+| broker 停機直到 buffer 滿 | 消費端看到的缺口等於丟棄的區塊數 |
+| SIGTERM，時限 3 秒，broker 可連線或不可連線 | 都在時限內結束，並回報未送出的區塊 |
+
+這些測試驗證的是正確性，不是最大吞吐量。比較 JSON 與二進位格式的效能腳本還沒有執行過，因此不列數字。自行執行的方式：
 
 ```bash
-pip install --editable . --group dev   # 需要 pip 25.1 以上
+pip install --editable . --group dev   # 需要 Python 3.12 與 pip 25.1 以上
 pytest                                 # 單元測試
 pytest -m integration                  # 需要 Docker，約需數分鐘
 python benchmarks/message_format.py    # 比較 JSON 與二進位格式的大小和吞吐量
