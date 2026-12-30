@@ -3,6 +3,7 @@ import struct
 import numpy as np
 import pytest
 from helpers import make_block
+from pika.data import decode_table, encode_table
 
 from daq_mq_bridge.codec import CodecError, decode, encode
 
@@ -13,6 +14,18 @@ def test_round_trip():
     np.testing.assert_array_equal(result.data, block.data)
     for field in ("session_id", "sequence", "timestamp_ns", "sample_rate", "channels", "units"):
         assert getattr(result, field) == getattr(block, field)
+
+
+def test_headers_survive_amqp_encoding():
+    block = make_block(sequence=2**40)
+    headers, body = encode(block)
+    pieces = []
+    encode_table(pieces, headers)
+    received, _ = decode_table(b"".join(pieces), 0)
+    result = decode(received, body)
+    assert result.timestamp_ns == block.timestamp_ns
+    assert result.sequence == block.sequence
+    assert type(result.timestamp_ns) is type(result.sequence) is int
 
 
 def test_body_is_little_endian_row_major():

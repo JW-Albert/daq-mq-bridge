@@ -67,14 +67,19 @@ def decode(headers: Mapping[str, Any] | None, body: bytes) -> SampleBlock:
 
 def _field(headers: Mapping[str, Any], name: str, kind: type) -> Any:
     value = headers.get(name)
-    # Exact type check: bool is an int subclass and must not pass as one.
-    if type(value) is not kind:
+    if not _is(value, kind):
         raise CodecError(f"header {name} is missing or not {kind.__name__}")
-    return value
+    # pika decodes 64-bit integers to its own int subclass; keep it out of our data.
+    return int(value) if kind is int else value
 
 
 def _list(headers: Mapping[str, Any], name: str, kind: type) -> list[Any]:
     values: list[Any] = _field(headers, name, list)
-    if any(type(value) is not kind for value in values):
+    if not all(_is(value, kind) for value in values):
         raise CodecError(f"header {name} must contain only {kind.__name__}")
     return values
+
+
+def _is(value: Any, kind: type) -> bool:
+    # bool is an int subclass and must not pass as one.
+    return isinstance(value, kind) and not isinstance(value, bool)
