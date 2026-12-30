@@ -24,8 +24,10 @@ the first sample, then all channels of the second sample, and so on.
 Message properties: `delivery_mode` 2, `content_type` `application/octet-stream`,
 `message_id` `<session_id>-<sequence>`.
 
-The consumer rejects a message with a wrong version, type or body length. RabbitMQ then moves
-it to the dead-letter queue.
+The consumer rejects a message when a header is missing or has the wrong type, the version or `dtype`
+is not supported, the body length does not match `shape`, `session_id` is not a canonical UUID, or the
+channel names are empty, repeated or do not match the number of columns. RabbitMQ then moves it to the
+dead-letter queue.
 
 ## Timestamps
 

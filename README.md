@@ -5,30 +5,13 @@ into Parquet files, and reports every block that was lost on the way.
 
 [繁體中文](README.zh-TW.md)
 
-```text
-Source (NI / simulated)
-   |  acquisition thread
-   v
-Bounded buffer
-   |  publisher thread: reconnect, publisher confirms
-   v
-RabbitMQ  exchange -> queue        (invalid messages -> dead-letter queue)
-   |
-   v
-Consumer  checks sequences -> Parquet
-```
+## Why
 
-## Quick start
-
-Only Docker is required.
-
-```bash
-git clone https://github.com/JW-Albert/daq-mq-bridge.git && cd daq-mq-bridge
-docker compose up
-```
-
-This simulates 4 channels at 12,800 Hz for 60 seconds. Copy the files out with
-`docker compose cp consumer:/data ./data`, and clean up with `docker compose down --volumes`.
+A data acquisition card keeps sampling whether or not the disk or the network keeps up. If one
+program reads, sends and stores, a slow step makes the driver's buffer overflow and samples are lost,
+often without a trace. This project separates acquisition from storage with RabbitMQ, so either side
+can restart on its own. Every block has a sequence number, so missing data shows up as a gap instead
+of a silently shorter file.
 
 ## Measured results
 
@@ -54,31 +37,63 @@ pytest -m integration                  # needs Docker, takes a few minutes
 python benchmarks/message_format.py    # JSON and binary: size and throughput
 ```
 
+## Quick start
+
+Only Docker is required.
+
+```bash
+git clone https://github.com/JW-Albert/daq-mq-bridge.git && cd daq-mq-bridge
+docker compose up
+```
+
+This simulates 4 channels at 12,800 Hz. The producer stops by itself after 60 seconds; the consumer
+keeps waiting until you press Ctrl+C. Then copy the files out and clean up:
+
+```bash
+docker compose cp consumer:/data ./data    # <session_id>/<first>-<last>.parquet
+docker compose down --volumes
+```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    S["Source<br/>NI or simulated"] -->|acquisition thread| B["Bounded buffer"]
+    B -->|publisher thread,<br/>publisher confirms| R["RabbitMQ<br/>exchange → queue"]
+    R --> C["Consumer<br/>checks sequences"]
+    C --> P["Parquet files"]
+    C -.->|invalid message| D["dead-letter queue"]
+```
+
+The producer runs acquisition and publishing in separate threads. The consumer is a separate process
+that groups blocks into files. Details are in [docs/architecture.md](docs/architecture.md), the wire
+format in [docs/message-format.md](docs/message-format.md).
+
+| Path | Contents |
+|---|---|
+| `src/daq_mq_bridge/` | Producer, consumer, sources, configuration |
+| `config/` | Example settings for the simulator and for NI hardware |
+| `tests/` | Unit tests, and integration tests with a real broker |
+| `benchmarks/` | JSON against the binary format |
+
+## Design decisions
+
+- **A bounded buffer that drops the oldest block.** An unbounded buffer would exhaust memory during a
+  long outage. The cost is data loss once it is full; the loss is counted and visible as a gap.
+- **One unconfirmed block at a time.** This keeps the order and makes retries simple. The cost is
+  throughput: at most one block per broker round trip.
+- **Acknowledge only after the file is synced to disk.** A crashed consumer loses nothing that was
+  delivered. The cost is redelivery, so the consumer has to remove duplicates.
+- **Timestamps from counting samples, not from the clock at each read.** This removes scheduling
+  jitter. The cost is slow drift from the system clock.
+
 ## Reliability
 
-Delivery from the buffer to the Parquet files is designed to be **at-least-once**. The consumer
-removes duplicates by `session_id` and `sequence`.
-
-Designed not to lose data:
-
-- **RabbitMQ restarts or the network fails**, as long as the buffer does not fill up. The producer
-  keeps each block until the broker confirms it, and reconnects with exponential backoff.
-- **The queue is missing.** Messages are published as `mandatory`, so the broker returns them, and
-  the producer declares the queue again and retries.
-- **The consumer crashes.** It acknowledges messages only after the file is synced to disk.
-
-Loses data:
-
-- **The buffer fills up** during a long outage. The oldest blocks are dropped, counted and logged.
-- **The producer crashes or is killed.** Blocks in memory are gone.
-- **Shutdown takes longer than `producer.shutdown_timeout_s`.** The number of unsent blocks is
-  logged and the exit code is 1.
-- **The driver reports a read error**, such as an overflow. The error is counted, the task is
-  restarted and one sequence number is skipped. The gap shows that samples are missing, not how many.
-- **The RabbitMQ disk is lost.** The queue is not replicated.
-
-The consumer finds gaps by looking for missing sequence numbers below the highest one it received.
-It cannot see blocks lost at the very end of a session; the producer log reports those.
+Delivery from the buffer to the Parquet files is designed to be **at-least-once**; the consumer
+removes duplicates. Data survives broker restarts, network failures shorter than the buffer, and
+consumer crashes. Data is lost when the buffer fills up, the producer is killed, shutdown exceeds its
+time limit, the driver reports a read error, or the RabbitMQ disk is lost. Each case is described in
+[docs/architecture.md](docs/architecture.md#reliability).
 
 ## Using NI hardware
 
@@ -97,6 +112,7 @@ daq-mq-bridge produce --config my-config.toml
 ```
 
 The credentials are read only from the environment. A password in the TOML file is an error.
+Every field is described in [docs/configuration.md](docs/configuration.md).
 
 ## Limitations and plans
 
@@ -108,6 +124,7 @@ The credentials are read only from the environment. A password in the TOML file 
   publishers.
 - Timestamps follow the sample clock and can drift from the system clock during long sessions. See
   [docs/message-format.md](docs/message-format.md).
+- After 5 consecutive read errors the producer stops instead of retrying forever.
 - Planned for v0.2: ICP DAS PET-AR400 as a source.
 
 ## Origin
@@ -117,11 +134,17 @@ The code is a new implementation, not a fork.
 
 | Earlier project | What it does | Kept here | Changed here |
 |---|---|---|---|
-| `NiDAQ-Python-Package-Unit` | Reads NI-DAQmx channels in Python, set up from an INI file | Voltage, current and accelerometer channels, continuous sampling | TOML with validation, clean shutdown, counted read errors |
+| [`NiDAQ-Python-Package-Unit`](https://github.com/JW-Albert/NiDAQ-Python-Package-Unit) | Reads NI-DAQmx channels in Python, set up from an INI file | Voltage, current and accelerometer channels, continuous sampling | TOML with validation, clean shutdown, counted read errors |
 | [`ICP-DAS_PET-AR400`](https://github.com/JW-Albert/ICP-DAS_PET-AR400) | Reads an ICP DAS PET-AR400 in C++ and sends JSON to RabbitMQ | RabbitMQ between acquisition and consumers, deployment with Docker Compose | Binary blocks with sequence numbers and timestamps, publisher confirms, reconnect during operation, a bounded buffer |
 
 The simulated source, the Parquet consumer, and duplicate and gap detection are new. The PET-AR400
 source itself is not included yet.
+
+## Documentation
+
+- [Architecture and reliability](docs/architecture.md)
+- [Configuration reference](docs/configuration.md)
+- [Message format and Parquet layout](docs/message-format.md)
 
 ## License
 
