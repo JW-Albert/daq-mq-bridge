@@ -1,0 +1,41 @@
+# The default credentials are for this local demo only. The broker port is not published.
+# Override them with RABBITMQ_USERNAME and RABBITMQ_PASSWORD, for example in .env.
+
+x-app: &app
+  build: .
+  environment:
+    RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-demo}
+    RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-demo}
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+  stop_grace_period: 15s # longer than producer.shutdown_timeout_s
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rabbitmq # the data directory name depends on it
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-demo}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-demo}
+    volumes:
+      - rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  producer:
+    <<: *app
+    command: ["produce", "--config", "config/simulated.toml"]
+
+  consumer:
+    <<: *app
+    command: ["consume", "--config", "config/simulated.toml"]
+    volumes:
+      - parquet:/data
+
+volumes:
+  rabbitmq:
+  parquet:

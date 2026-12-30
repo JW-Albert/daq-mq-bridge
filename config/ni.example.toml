@@ -1,0 +1,48 @@
+# Example for NI hardware. Not yet verified on real hardware.
+# Adjust physical channel names, ranges and sensitivities to your device.
+
+[source]
+type = "ni"
+sample_rate = 12800.0
+samples_per_block = 1280
+
+[source.ni]
+read_timeout_s = 5.0       # allowed on top of the duration of one block
+
+[[source.ni.channels]]
+name = "vibration_x"
+physical_channel = "cDAQ1Mod1/ai0"
+type = "accelerometer"
+min = -5.0                 # g
+max = 5.0
+sensitivity_mv_per_g = 100.0
+excitation_a = 0.002
+
+[[source.ni.channels]]
+name = "supply_voltage"
+physical_channel = "cDAQ1Mod2/ai0"
+type = "voltage"
+min = -10.0                # V
+max = 10.0
+
+[[source.ni.channels]]
+name = "loop_current"
+physical_channel = "cDAQ1Mod3/ai0"
+type = "current"
+min = 0.0                  # A
+max = 0.02
+
+[buffer]
+capacity_blocks = 600
+
+[rabbitmq]
+host = "localhost"
+port = 5672
+
+[producer]
+shutdown_timeout_s = 10.0
+
+[consumer]
+output_dir = "data"
+blocks_per_file = 100
+flush_interval_s = 5.0

@@ -1,0 +1,48 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "daq-mq-bridge"
+version = "0.1.0"
+description = "Reliable multi-channel DAQ streaming from NI hardware (or a simulator) to RabbitMQ and Parquet"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+  "numpy==2.6.0",
+  "pika==1.5.2",
+  "pyarrow==27.0.0",
+]
+
+[project.optional-dependencies]
+ni = ["nidaqmx==1.7.0"]
+
+[project.scripts]
+daq-mq-bridge = "daq_mq_bridge.cli:main"
+
+[dependency-groups]
+dev = ["mypy==2.5.0", "pytest==9.2.0", "ruff==0.17.8"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/daq_mq_bridge"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.mypy]
+files = ["src"]
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["pika.*", "pyarrow.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not integration'"
+markers = ["integration: needs Docker; starts a real RabbitMQ container"]
